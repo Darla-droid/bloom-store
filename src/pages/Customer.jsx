@@ -1,9 +1,10 @@
 import { useCallback,useRef,useState } from 'react';
-import { CheckCircle2,Minus,Plus,Trash2 } from 'lucide-react';
+import { CheckCircle2,Download,Minus,Plus,Trash2 } from 'lucide-react';
 import { Link,useNavigate,useParams } from 'react-router-dom';
 import { useStore } from '../context/Store.jsx';
 import { money,total } from '../services/api.js';
 import { Empty,Feedback,Heading,ProductImage,useLoad } from '../components/ui.jsx';
+import DeliveryFields from '../components/DeliveryFields.jsx';
 
 export function Collection({ type }) {
  const { cart,wishlist,errors,loaded,refresh,changeCollection,setNotice } = useStore();
@@ -52,20 +53,20 @@ export function Checkout() {
  const { user,cart,errors,loaded,refresh,request,clearCart } = useStore();
  const [error,setError] = useState('');
  const [busy,setBusy] = useState(false);
+ const [pin,setPin] = useState(null);
  const key = useRef(null);
  const pendingKey = 'bloom-checkout-' + user.id;
  const navigate = useNavigate();
 
  async function submit(event) {
   event.preventDefault();
-  const address = new FormData(event.currentTarget).get('address').trim();
-  if (address.length < 10) return setError('Enter a delivery address with at least 10 characters.');
+  const delivery = { ...Object.fromEntries(new FormData(event.currentTarget)),pin };
   key.current ||= sessionStorage.getItem(pendingKey) || crypto.randomUUID();
   sessionStorage.setItem(pendingKey,key.current);
   setError('');
   setBusy(true);
   try {
-   const order = await request('/orders',{ method: 'POST',body: { address,requestKey: key.current,paymentMethod: 'Cash on Delivery' } });
+   const order = await request('/orders',{ method: 'POST',body: { delivery,requestKey: key.current,paymentMethod: 'Cash on Delivery' } });
    sessionStorage.removeItem(pendingKey);
    clearCart();
    navigate('/orders/' + order.id + '/confirmation',{ replace: true });
@@ -101,7 +102,7 @@ export function Checkout() {
   ) : <div className="checkout-grid">
    <form className="form panel" onSubmit={submit}>
     <h2>Delivery details</h2>
-    <label>Delivery address<textarea name="address" required minLength={10} maxLength={500} autoComplete="street-address" defaultValue={user.address}/></label>
+    <DeliveryFields user={user} pin={pin} setPin={setPin}/>
     <fieldset><legend>Payment method</legend><label className="radio"><input type="radio" name="payment" defaultChecked required/> Cash on Delivery</label></fieldset>
     <Feedback error={error}/><button className="button" disabled={busy}>{busy ? 'Placing order…' : 'Place order'}</button>
    </form>
@@ -134,7 +135,24 @@ export function Order({ admin = false,confirmation = false }) {
  const load = useCallback(signal => request('/orders/' + id,{ signal }),[id,request]);
  const result = useLoad(load);
  const [busy,setBusy] = useState(false);
+ const [downloading,setDownloading] = useState(false);
  const order = result.data;
+
+ async function downloadInvoice() {
+  setDownloading(true);
+  try {
+   const pdf = await request('/orders/' + order.id + '/invoice',{ responseType: 'pdf' });
+   const url = URL.createObjectURL(pdf);
+   const link = document.createElement('a');
+   link.href = url;
+   link.download = 'bloom-store-invoice-' + order.id + '.pdf';
+   document.body.append(link);
+   link.click();
+   link.remove();
+   setTimeout(() => URL.revokeObjectURL(url),1000);
+  } catch (error) { setNotice({ error: true,message: error.message }); }
+  finally { setDownloading(false); }
+ }
 
  async function update(status) {
   if (!status || (status === 'Cancelled' && !window.confirm('Cancel this order and restore available inventory?'))) return;
@@ -146,7 +164,11 @@ export function Order({ admin = false,confirmation = false }) {
   finally { setBusy(false); }
  }
  return <>
-  <Heading title={confirmation ? 'Order placed' : 'Order #' + id} back={admin ? '/admin/orders' : '/orders'}/>
+  <Heading title={confirmation ? 'Order placed' : 'Order #' + id} back={admin ? '/admin/orders' : '/orders'}>
+   {order && <button className="button secondary" onClick={downloadInvoice} disabled={downloading}>
+    <Download size={17}/>{downloading ? 'Preparing invoice…' : 'Download invoice'}
+   </button>}
+  </Heading>
   <Feedback {...result}/>
   {order && <div className="checkout-grid">
    <section className="panel order-detail">

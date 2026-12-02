@@ -10,11 +10,16 @@ export function adminSettings(env) {
  };
 }
 
-export function createAdmin(db,{ name,email,password }) {
+export function setOnlyAdmin(db,{ name,email,password }) {
  const hash = bcrypt.hashSync(password,10);
  return transaction(db,() => {
-  check(!db.prepare('SELECT id FROM users WHERE email=?').get(email),'An account already uses this email.',409);
-  return db.prepare("INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'admin')")
-   .run(name,email,hash).lastInsertRowid;
+  db.prepare(`UPDATE users SET role='customer',session_version=session_version+1,updated_at=CURRENT_TIMESTAMP
+   WHERE role='admin' AND email<>?`).run(email);
+  db.prepare(`INSERT INTO users(name,email,password_hash,role) VALUES(?,?,?,'admin')
+   ON CONFLICT(email) DO UPDATE SET role='admin',password_hash=excluded.password_hash,
+   session_version=users.session_version+1,updated_at=CURRENT_TIMESTAMP`).run(name,email,hash);
+  const admin = db.prepare("SELECT id FROM users WHERE email=? AND role='admin'").get(email);
+  check(admin, 'Admin setup failed.');
+  return admin.id;
  });
 }

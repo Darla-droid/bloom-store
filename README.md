@@ -18,10 +18,14 @@ Dependencies are installed in this workspace. For a fresh copy, run `npm ci` onc
 
 1. Open the ignored `.env` file in the project root. If it is missing, copy `.env.example` to `.env`.
 2. Fill in `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` with your local values. Use a unique email and a strong password of at least 8 characters and no more than 72 UTF-8 bytes. Quote values containing spaces or `#`.
-3. Run `npm run admin:setup` from the project root. It creates the admin and rejects duplicate emails.
-4. Clear the three `ADMIN_*` values from `.env` after setup. Sign in through the same storefront login page. The server verifies the role and the app opens the admin dashboard.
+3. Run `npm run admin:setup` from the project root. This configures the one local admin, resets that account’s password, and removes admin access from any previous administrator while preserving their account.
+4. Clear the three `ADMIN_*` values from `.env` after setup. Choose **Admin** on the login page. The server verifies the role and opens the dashboard. The admin navigation links to **Products** and **Customer Orders**. Shoppers choose **Customer** and can review their own orders under **My Orders**.
 
 Public registration always creates a customer. With `JWT_SECRET` blank, the API generates a random signing secret in the ignored `data/jwt-secret` file and reuses it across restarts. A manually configured secret requires at least 32 characters. A successful logout or password change revokes the existing sessions for that account. Session tokens expire after seven days.
+
+Checkout records the recipient, phone, street address, optional landmark, city, state, country, and postal code. **Locate on map** uses browser location permission to add an optional delivery pin. Opening the pin sends its coordinates to OpenStreetMap and requires an internet connection. Manual checkout works offline.
+
+Choose **Download invoice** on an order confirmation or order detail page to save a PDF. Its product names and prices come from the saved order. Customers can download their own invoices, and admins can download invoices from **Customer Orders**.
 
 ## SQLite and backups
 

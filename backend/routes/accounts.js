@@ -26,8 +26,11 @@ export function accounts(db, secret) {
  router.post('/login', limit, async (req, res) => {
   const email = emailAddress(req.body?.email);
   const password = passwordValue(req.body?.password);
+  const role = req.body?.role;
+  check(role === undefined || role === 'customer' || role === 'admin', 'Choose Customer or Admin.');
   const user = byEmail.get(email);
   check(user && await bcrypt.compare(password, user.password_hash), 'Email or password is incorrect.', 401);
+  check(role === undefined || role === user.role, 'This account cannot sign in with the selected role.', 403);
   res.json({ user: profile.get(user.id), token: sessionToken(user, secret) });
  });
 

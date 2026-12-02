@@ -15,6 +15,7 @@ export function Account({ register = false }) {
  const { state } = useLocation();
  const [error,setError] = useState('');
  const [busy,setBusy] = useState(false);
+ const [role,setRole] = useState('customer');
  if (user) return <Navigate to={user.role === 'admin' ? '/admin' : state?.from || '/'} replace/>;
 
  async function submit(event) {
@@ -36,6 +37,13 @@ export function Account({ register = false }) {
   <img className="account-mark" src="/bloom.svg" alt=""/>
   <h1>{register ? 'Create your account' : 'Welcome back'}</h1>
   <form className="form" onSubmit={submit}>
+   {!register && <fieldset className="login-role" disabled={busy}>
+    <legend>Sign in as</legend>
+    <div className="form-pair">
+     <label className="radio"><input type="radio" name="role" value="customer" checked={role === 'customer'} onChange={() => { setRole('customer'); setError(''); }}/> Customer</label>
+     <label className="radio"><input type="radio" name="role" value="admin" checked={role === 'admin'} onChange={() => { setRole('admin'); setError(''); }}/> Admin</label>
+    </div>
+   </fieldset>}
    {register && <label>Full name<input name="name" autoComplete="name" required minLength={2} maxLength={100}/></label>}
    <label>Email address<input name="email" type="email" autoComplete="email" required maxLength={254}/></label>
    <PasswordField existing={!register}/>
@@ -43,8 +51,8 @@ export function Account({ register = false }) {
    <Feedback error={error}/>
    <button className="button" disabled={busy}>{busy ? 'Please wait…' : register ? 'Create account' : 'Sign in'}</button>
   </form>
-  <p>{register ? 'Already registered? ' : 'New to Bloom Store? '}
-   <Link state={state} to={register ? '/login' : '/register'}>{register ? 'Sign in' : 'Create an account'}</Link></p>
+  {(register || role === 'customer') && <p>{register ? 'Already registered? ' : 'New to Bloom Store? '}
+   <Link state={state} to={register ? '/login' : '/register'}>{register ? 'Sign in' : 'Create a customer account'}</Link></p>}
  </div>;
 }
 

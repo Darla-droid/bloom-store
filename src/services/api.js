@@ -1,4 +1,4 @@
-export async function api(path, { token, method = 'GET', body, signal } = {}) {
+export async function api(path, { token, method = 'GET', body, signal, responseType } = {}) {
  let response;
  try {
   response = await fetch('/api' + path, {
@@ -12,6 +12,9 @@ export async function api(path, { token, method = 'GET', body, signal } = {}) {
   throw new Error('Could not reach Bloom Store. Check that npm run dev is running and retry.');
  }
  if (response.status === 204) return;
+ if (response.ok && responseType === 'pdf' && response.headers.get('content-type')?.startsWith('application/pdf')) {
+  return response.blob();
+ }
  const data = await response.json().catch(() => null);
  if (!response.ok || !data) {
   const error = new Error(data?.error || 'The server is unavailable. Please retry.');

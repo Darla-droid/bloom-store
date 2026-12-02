@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { randomBytes,randomUUID } from 'node:crypto';
-import { adminSettings,createAdmin } from '../backend/accounts/admin.js';
+import { adminSettings,setOnlyAdmin } from '../backend/accounts/admin.js';
 import { createApp } from '../backend/app.js';
 import { openDatabase } from '../backend/database/db.js';
 
@@ -63,6 +63,9 @@ test('registration, roles, profile validation, password change and logout',async
  await request('/auth/register',400,update('POST',null,{ ...registration(email),confirmPassword: 'invalid' }));
  const { user,token } = await register(email);
  assert.equal(user.role,'customer');
+ await request('/auth/login',403,update('POST',null,{ ...credentials(email),role: 'admin' }));
+ await request('/auth/login',400,update('POST',null,{ ...credentials(email),role: 'invalid' }));
+ assert.equal((await login(email,{ role: 'customer' })).user.role,'customer');
  assert.equal(user.password_hash,undefined);
  assert.notEqual(db.prepare('SELECT password_hash FROM users WHERE id=?').get(user.id).password_hash,password);
  await request('/auth/register',409,update('POST',null,registration('PROFILE@example.test')));
@@ -89,9 +92,14 @@ test('registration, roles, profile validation, password change and logout',async
 test('admin CRUD, stock limits, isolated carts and wishlists, order rollback, retry, cancellation and persistence',async () => {
  assert.throws(() => adminSettings({}),/ADMIN_NAME/);
  const input = { ADMIN_NAME: 'Local Admin',ADMIN_EMAIL: adminEmail,ADMIN_PASSWORD: password };
- createAdmin(db,adminSettings(input));
- assert.throws(() => createAdmin(db,adminSettings(input)),/already uses this email/);
- const { token: admin } = await login(adminEmail);
+ const oldAdmin = setOnlyAdmin(db,adminSettings({ ...input,ADMIN_EMAIL: 'old-admin@example.test' }));
+ const { token: formerToken } = await login('old-admin@example.test',{ role: 'admin' });
+ const adminId = setOnlyAdmin(db,adminSettings(input));
+ assert.equal(setOnlyAdmin(db,adminSettings(input)),adminId);
+ assert.equal(db.prepare('SELECT role FROM users WHERE id=?').get(oldAdmin).role,'customer');
+ await request('/stats',401,{ token: formerToken });
+ await request('/auth/login',403,update('POST',null,{ ...credentials(adminEmail),role: 'customer' }));
+ const { token: admin } = await login(adminEmail,{ role: 'admin' });
  const { token: customer } = await register('shopper@example.test');
  const { token: other } = await register('other@example.test');
  const product = { name: 'Test pouch',description: 'A test product',category: 'Accessories',price: 11235,stock: 2,image: '/bloom.svg' };
@@ -128,8 +136,14 @@ test('admin CRUD, stock limits, isolated carts and wishlists, order rollback, re
  assert.deepEqual(await request('/orders',200,{ token }),[]);
 
  await request(productPath,200,update('PUT',admin,{ ...product,name: 'Fresh pouch' }));
- const order = await request('/orders',201,update('POST',token,{ ...details,total_amount: 1 }));
+ const delivery = { recipient: 'Demo Recipient',phone: '+91 9999999999',street: '16 Bloom Street',
+  landmark: 'Library',city: 'Pune',state: 'Maharashtra',country: 'India',postal: '411001',
+  pin: { lat: 18.5204,lon: 73.8567 } };
+ await request('/orders',400,update('POST',token,{ ...details,delivery: { ...delivery,postal: '123' } }));
+ await request('/orders',400,update('POST',token,{ ...details,delivery: { ...delivery,pin: { lat: 100,lon: 73 } } }));
+ const order = await request('/orders',201,update('POST',token,{ ...details,delivery,total_amount: 1 }));
  assert.equal(order.total_amount,172370);
+ assert.match(order.delivery_address,/Landmark: Library\nPune, Maharashtra 411001\nIndia\nMap pin: 18\.520400, 73\.856700/);
  assert.equal((await request('/orders',200,update('POST',token,details))).id,order.id);
  assert.equal((await request('/orders/checkout/' + details.requestKey,200,{ token })).id,order.id);
  await request('/orders/checkout/' + details.requestKey,404,{ token: otherToken });
@@ -138,6 +152,8 @@ test('admin CRUD, stock limits, isolated carts and wishlists, order rollback, re
  await request('/orders',409,update('POST',otherToken,{ ...details,requestKey: randomUUID() }));
  const orderPath = '/orders/' + order.id;
  await request(orderPath,404,{ token: otherToken });
+ await request(orderPath + '/invoice',401);
+ await request(orderPath + '/invoice',404,{ token: otherToken });
  await request(orderPath,403,update('PATCH',token,{ status: 'Cancelled' }));
  await request(orderPath,200,update('PATCH',admin,{ status: 'Confirmed' }));
  await request(orderPath,200,update('PATCH',admin,{ status: 'Cancelled' }));
@@ -158,6 +174,14 @@ test('admin CRUD, stock limits, isolated carts and wishlists, order rollback, re
  assert.equal(snapshot.product_id,null);
  assert.equal(snapshot.unit_price,11235);
  assert.equal(historical.status,'Cancelled');
+ for (const authorizedToken of [token,admin]) {
+  const response = await fetch(base + orderPath + '/invoice',{ headers: { Authorization: 'Bearer ' + authorizedToken } });
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-type'),/^application\/pdf/);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.match(response.headers.get('content-disposition'),new RegExp('bloom-store-invoice-' + order.id + '\\.pdf'));
+  assert.equal(Buffer.from(await response.arrayBuffer()).subarray(0,5).toString(),'%PDF-');
+ }
  await request('/products/9',404);
  const stats = await request('/stats',200,{ token: admin });
  assert.equal(stats.products,8);

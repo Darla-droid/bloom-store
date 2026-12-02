@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import { deliveryAddress } from '../accounts/delivery.js';
+import { invoicePdf } from '../orders/invoice.js';
 import { authenticate, authorize } from '../middleware/auth.js';
 import { transaction } from '../database/db.js';
 import { check, field, integer } from '../validation.js';
@@ -73,7 +75,7 @@ export function shopping(db, secret) {
 
  router.post('/orders', customer, (req,res) => {
   const user = req.user.id;
-  const address = field(req.body?.address,'Delivery address',10,500);
+  const address = deliveryAddress(req.body || {});
   const key = field(req.body?.requestKey,'Checkout reference',16,100);
   check(req.body?.paymentMethod === 'Cash on Delivery', 'Select Cash on Delivery.');
   const result = transaction(db, () => {
@@ -108,11 +110,19 @@ export function shopping(db, secret) {
   check(order, 'No order was created for this checkout.', 404);
   res.json(detail(order.id));
  });
- router.get('/orders/:id', (req,res) => {
+ function visibleOrder(req) {
   const id = integer(req.params.id,'order ID');
   const order = getOrder.get(id);
   check(order && (req.user.role === 'admin' || order.user_id === req.user.id), 'Order not found.', 404);
-  res.json(detail(id));
+  return { ...order,items: items.all(id) };
+ }
+ router.get('/orders/:id', (req,res) => {
+  res.json(visibleOrder(req));
+ });
+ router.get('/orders/:id/invoice', async (req,res) => {
+  const order = visibleOrder(req);
+  const pdf = await invoicePdf(order);
+  res.type('application/pdf').attachment('bloom-store-invoice-' + order.id + '.pdf').send(pdf);
  });
  router.patch('/orders/:id', admin, (req,res) => {
   const id = integer(req.params.id,'order ID');
